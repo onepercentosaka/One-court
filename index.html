@@ -1,0 +1,333 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090b0f">
+<title>ONE COURT</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090b0f;color:#f5f7fa;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:env(safe-area-inset-top) 14px 30px}
+header{padding:20px 4px;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:24px;font-weight:900;letter-spacing:2px}
+.logo span{color:#d8ff3e}
+.sub{font-size:9px;color:#999;letter-spacing:2px}
+h3{font-size:11px;letter-spacing:2px;color:#cbd2dc;margin:22px 0 10px}
+.panel{background:#151a22;border:1px solid #303945;border-radius:14px;padding:12px;margin-bottom:12px}
+#stage{position:relative;background:#000;min-height:190px;display:flex;align-items:center;justify-content:center;border-radius:9px;overflow:hidden}
+video{width:100%;max-height:50vh}
+#draw{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.placeholder{padding:35px 10px;text-align:center;color:#aaa;font-size:13px}
+button,.upload{background:#252e39;color:white;border:1px solid #394453;padding:11px 10px;border-radius:9px;font-size:12px;font-weight:bold;text-align:center}
+button.primary,.upload{background:#d8ff3e;color:#111;border-color:#d8ff3e}
+.controls{display:flex;gap:7px;margin-top:9px;flex-wrap:wrap}
+.controls button{flex:1}
+input[type=file]{display:none}
+select,textarea{width:100%;background:#0d1117;color:white;border:1px solid #394453;border-radius:9px;padding:11px;font-size:13px}
+textarea{min-height:75px}
+.row{display:flex;gap:10px;margin-top:10px}
+.row>div{flex:1}
+.tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tools button.active{border-color:#d8ff3e;color:#d8ff3e}
+.entry{display:flex;gap:9px;padding:10px 0;border-bottom:1px solid #303945;font-size:12px}
+.time{color:#d8ff3e;min-width:50px}
+.entry p{flex:1;margin:0}
+small,.hint{font-size:10px;color:#9ba6b5;line-height:1.6}
+footer{text-align:center;color:#77808b;padding:20px;font-size:9px;letter-spacing:2px}
+</style>
+</head>
+<body>
+
+<header>
+<div>
+<div class="logo">ONE <span>COURT</span></div>
+<div class="sub">BASKETBALL VIDEO ANALYSIS</div>
+</div>
+<div class="sub">PERSONAL EDITION</div>
+</header>
+
+<h3>01 / VIDEO ANALYSIS</h3>
+<section class="panel">
+<div id="stage">
+<div class="placeholder" id="placeholder">
+ONE COURT<br>試合動画を選択
+</div>
+<video id="video" playsinline controls hidden></video>
+<canvas id="draw"></canvas>
+</div>
+
+<div class="controls">
+<label class="upload" style="flex:1">
+動画を選択
+<input id="file" type="file" accept="video/*">
+</label>
+</div>
+
+<div class="controls">
+<button id="back">−5秒</button>
+<button id="play">再生 / 停止</button>
+<button id="forward">＋5秒</button>
+</div>
+
+<div class="controls">
+<button id="prev">◀ コマ送り</button>
+<button id="next">コマ送り ▶</button>
+</div>
+
+<div class="row">
+<div>
+<small>再生速度</small>
+<select id="speed">
+<option value="0.2">0.2倍速</option>
+<option value="0.25">0.25倍速</option>
+<option value="0.5">0.5倍速</option>
+<option value="0.75">0.75倍速</option>
+<option value="1" selected>通常</option>
+</select>
+</div>
+<div>
+<small>再生時間</small>
+<div id="clock" style="padding:10px">00:00.0</div>
+</div>
+</div>
+</section>
+
+<h3>02 / DRAWING</h3>
+<section class="panel">
+<div class="tools">
+<button class="active" data-tool="pen">線</button>
+<button data-tool="arrow">矢印</button>
+<button data-tool="circle">円</button>
+<button data-tool="erase">消去</button>
+</div>
+<div class="controls">
+<button id="undo">戻す</button>
+<button id="clear">全消去</button>
+<button id="save">画像保存</button>
+</div>
+<p class="hint">動画を停止して、映像上を指でなぞってください。</p>
+</section>
+
+<h3>03 / ANALYSIS NOTES</h3>
+<section class="panel">
+<textarea id="note" placeholder="戦術・選手の動き・改善点を記入"></textarea>
+<div class="controls">
+<button class="primary" id="addNote">メモを保存</button>
+</div>
+<div id="notes"></div>
+</section>
+
+<h3>04 / KEY MOMENTS</h3>
+<section class="panel">
+<button class="primary" id="bookmark" style="width:100%">＋ 重要シーンを保存</button>
+<div id="clips"></div>
+</section>
+
+<footer>ONE COURT · SEE THE GAME</footer>
+
+<script>
+const $=id=>document.getElementById(id);
+const video=$('video');
+const canvas=$('draw');
+const ctx=canvas.getContext('2d');
+let tool='pen',drawing=false,start=null,active=null,history=[];
+
+let notes=JSON.parse(localStorage.getItem('oc_notes')||'[]');
+let clips=JSON.parse(localStorage.getItem('oc_clips')||'[]');
+
+function time(t){
+t=Number.isFinite(t)?t:0;
+return String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(1).padStart(4,'0');
+}
+
+function saveData(){
+localStorage.setItem('oc_notes',JSON.stringify(notes));
+localStorage.setItem('oc_clips',JSON.stringify(clips));
+}
+
+function resize(){
+let r=$('stage').getBoundingClientRect();
+let d=window.devicePixelRatio||1;
+canvas.width=r.width*d;
+canvas.height=r.height*d;
+ctx.setTransform(d,0,0,d,0,0);
+redraw();
+}
+
+function drawShape(s){
+if(!s||!s.points.length)return;
+let p=s.points;
+ctx.save();
+ctx.strokeStyle='#d8ff3e';
+ctx.fillStyle='#d8ff3e';
+ctx.lineWidth=3;
+ctx.lineCap='round';
+ctx.beginPath();
+
+if(s.tool==='circle'){
+let a=p[0],b=p[p.length-1];
+ctx.ellipse((a.x+b.x)/2,(a.y+b.y)/2,Math.max(2,Math.abs(b.x-a.x)/2),Math.max(2,Math.abs(b.y-a.y)/2),0,0,Math.PI*2);
+ctx.stroke();
+}else{
+ctx.moveTo(p[0].x,p[0].y);
+p.slice(1).forEach(q=>ctx.lineTo(q.x,q.y));
+ctx.stroke();
+if(s.tool==='arrow'&&p.length>1){
+let a=p[0],b=p[p.length-1];
+let angle=Math.atan2(b.y-a.y,b.x-a.x),l=15;
+ctx.beginPath();
+ctx.moveTo(b.x,b.y);
+ctx.lineTo(b.x-l*Math.cos(angle-.5),b.y-l*Math.sin(angle-.5));
+ctx.lineTo(b.x-l*Math.cos(angle+.5),b.y-l*Math.sin(angle+.5));
+ctx.closePath();
+ctx.fill();
+}
+}
+ctx.restore();
+}
+
+function redraw(){
+let r=canvas.getBoundingClientRect();
+ctx.clearRect(0,0,r.width,r.height);
+history.forEach(drawShape);
+if(active)drawShape(active);
+}
+
+function point(e){
+let r=canvas.getBoundingClientRect();
+return {x:e.clientX-r.left,y:e.clientY-r.top};
+}
+
+canvas.addEventListener('pointerdown',e=>{
+if(!video.src||tool==='erase')return;
+e.preventDefault();
+drawing=true;
+canvas.setPointerCapture(e.pointerId);
+start=point(e);
+active={tool,points:[start]};
+});
+
+canvas.addEventListener('pointermove',e=>{
+if(!drawing||!active)return;
+e.preventDefault();
+let p=point(e);
+if(tool==='pen')active.points.push(p);
+else active.points=[start,p];
+redraw();
+});
+
+function endDraw(){
+if(!drawing)return;
+drawing=false;
+if(active)history.push(active);
+active=null;
+redraw();
+}
+canvas.addEventListener('pointerup',endDraw);
+canvas.addEventListener('pointercancel',endDraw);
+
+$('file').onchange=e=>{
+let f=e.target.files[0];
+if(!f)return;
+if(!f.type.startsWith('video/'))return alert('動画を選んでください');
+video.src=URL.createObjectURL(f);
+video.hidden=false;
+$('placeholder').hidden=true;
+video.load();
+history=[];
+setTimeout(resize,100);
+};
+
+$('play').onclick=()=>video.paused?video.play():video.pause();
+$('back').onclick=()=>video.currentTime=Math.max(0,video.currentTime-5);
+$('forward').onclick=()=>video.currentTime=Math.min(video.duration,video.currentTime+5);
+$('prev').onclick=()=>{video.pause();video.currentTime=Math.max(0,video.currentTime-1/30)};
+$('next').onclick=()=>{video.pause();video.currentTime=Math.min(video.duration,video.currentTime+1/30)};
+$('speed').onchange=e=>video.playbackRate=Number(e.target.value);
+video.ontimeupdate=()=> $('clock').textContent=time(video.currentTime);
+video.onloadedmetadata=resize;
+window.onresize=resize;
+
+document.querySelectorAll('[data-tool]').forEach(b=>{
+b.onclick=()=>{
+tool=b.dataset.tool;
+document.querySelectorAll('[data-tool]').forEach(x=>x.classList.toggle('active',x===b));
+if(tool==='erase'){history=[];active=null;redraw();}
+};
+});
+
+$('undo').onclick=()=>{history.pop();redraw()};
+$('clear').onclick=()=>{history=[];active=null;redraw()};
+
+$('save').onclick=()=>{
+if(!video.videoWidth)return alert('動画を読み込んでください');
+let out=document.createElement('canvas');
+out.width=video.videoWidth;
+out.height=video.videoHeight;
+let c=out.getContext('2d');
+c.drawImage(video,0,0,out.width,out.height);
+c.drawImage(canvas,0,0,canvas.width,canvas.height,0,0,out.width,out.height);
+let a=document.createElement('a');
+a.download='one-court-analysis.png';
+a.href=out.toDataURL('image/png');
+a.click();
+};
+
+function render(){
+$('notes').innerHTML='';
+notes.forEach((n,i)=>{
+let d=document.createElement('div');
+d.className='entry';
+let t=document.createElement('span');
+t.className='time';
+t.textContent=time(n.time);
+let p=document.createElement('p');
+p.textContent=n.text;
+let b=document.createElement('button');
+b.textContent='削除';
+b.onclick=()=>{notes.splice(i,1);saveData();render()};
+d.append(t,p,b);
+$('notes').append(d);
+});
+
+$('clips').innerHTML='';
+clips.forEach((n,i)=>{
+let d=document.createElement('div');
+d.className='entry';
+let b=document.createElement('button');
+b.className='time';
+b.textContent=time(n.time);
+b.onclick=()=>{video.currentTime=n.time;video.pause()};
+let p=document.createElement('p');
+p.textContent=n.label;
+let del=document.createElement('button');
+del.textContent='削除';
+del.onclick=()=>{clips.splice(i,1);saveData();render()};
+d.append(b,p,del);
+$('clips').append(d);
+});
+}
+
+$('addNote').onclick=()=>{
+let text=$('note').value.trim();
+if(!text)return alert('メモを入力してください');
+notes.unshift({time:video.currentTime||0,text});
+$('note').value='';
+saveData();
+render();
+};
+
+$('bookmark').onclick=()=>{
+let label=prompt('シーン名を入力','重要シーン');
+if(label===null)return;
+clips.unshift({time:video.currentTime||0,label:label||'重要シーン'});
+saveData();
+render();
+};
+
+render();
+resize();
+</script>
+</body>
+</html>
